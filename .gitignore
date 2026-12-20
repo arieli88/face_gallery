@@ -6,5 +6,3 @@ dist/
 data/
 *.db
 settings.json
-/csharp/**/models/
-/csharp/FaceGallery/

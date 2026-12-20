@@ -81,7 +81,6 @@ python tools/build_portable.py dist
 - `gallery/`: הקוד. engine (זיהוי פנים), places (ערים), imaging ו-wic (קריאת קבצים), db (מסד הנתונים והקיבוץ), scanner, exporter, server, ו-web (הממשק).
 - `models/`: מודלי הזיהוי. InsightFace הוא הראשי, ו-YuNet עם SFace הם הגיבוי.
 - `tests/`: בדיקות. `tools/build_portable.py`: בניית הגרסה הניידת.
-- `csharp/`: גרסה קודמת ב-C#, שלא מפותחת יותר.
 
 ## רישיונות
 
