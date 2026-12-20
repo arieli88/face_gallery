@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>גלריית פנים</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="heart" viewBox="0 0 24 24"><path d="M12.5,21.5 C5,16 1.6,11.6 2.2,7.2 C2.8,2.6 8.6,1 12,6 C14.6,0.8 21.4,1.6 22,6.6 C22.6,11.4 18.4,16.2 12.5,21.5"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol>
+  <symbol id="tick" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+</svg>
+
+<header class="top">
+  <h1 class="brand">גלריית פנים</h1>
+  <form id="folderForm" class="folder" autocomplete="off">
+    <label for="root" class="sr">תיקייה לסריקה</label>
+    <input id="root" list="recent" placeholder="נתיב תיקייה, למשל D:\תמונות" spellcheck="false">
+    <datalist id="recent"></datalist>
+    <button type="button" id="browse" class="btn">עיון…</button>
+    <button type="submit" id="scanBtn" class="btn primary">סריקה</button>
+  </form>
+  <div id="progress" class="progress" hidden>
+    <div class="ptext"><span id="phase"></span> <span id="pcount" class="muted"></span></div>
+    <div class="bar"><i id="pbar"></i></div>
+    <button id="pauseBtn" class="btn small">השהיה</button>
+    <button id="stopBtn" class="btn small">עצירה</button>
+  </div>
+  <button id="settingsBtn" class="btn gear" popovertarget="settings">הגדרות</button>
+</header>
+
+<form id="settings" class="settings" popover aria-label="הגדרות">
+  <fieldset><legend>ערכת נושא</legend><div class="exts">
+    <label><input type="radio" name="theme" value="light"> בהיר</label><label><input type="radio" name="theme" value="dark"> כהה</label><label><input type="radio" name="theme" value="auto"> לפי Windows</label>
+  </div></fieldset>
+  <fieldset><legend>גודל התמונות ברשת</legend><div class="exts">
+    <label><input type="radio" name="size" value="small"> קטן</label><label><input type="radio" name="size" value="medium"> בינוני</label><label><input type="radio" name="size" value="large"> גדול</label>
+  </div></fieldset>
+  <fieldset class="checks"><legend>מפה</legend>
+    <label><input type="checkbox" name="map"> להציג מפה ליד תמונות עם מיקום</label>
+    <p class="note">כשהמפה מוצגת, מיקום התמונה הפתוחה נשלח לאתר GovMap. כשהיא כבויה, שום מיקום לא נשלח.</p>
+  </fieldset>
+  <fieldset><legend>תיקיות לדילוג</legend>
+    <ul id="skipList" class="skip-list"></ul>
+    <p id="skipNote" class="note"></p>
+    <div class="skip-add"><button type="button" id="skipAdd" class="btn small">הוספת תיקייה…</button><button type="button" id="skipSystem" class="btn small">הוספת התיקיות של Windows והתוכנות</button></div>
+  </fieldset>
+  <fieldset><legend>עריכת תמונות</legend>
+    <button type="button" id="openPea" class="btn small">פתיחת Photopea</button>
+    <p class="note">לעריכת תמונה מסוימת: פתחו אותה ולחצו "עריכה ב-Photopea". נדרש אינטרנט.</p>
+  </fieldset>
+  <fieldset><legend>אודות</legend>
+    <p class="about"><b>גלריית פנים</b>נוצר בשביל זקי וטליה על ידי אריאל פלישבסקי</p>
+  </fieldset>
+</form>
+
+<section id="peopleBar" class="people-bar" aria-label="אנשים" hidden>
+  <div class="groups">
+    <div id="groups" class="gtabs"></div>
+    <button id="allFaces" class="btn small"></button>
+  </div>
+  <nav id="people" class="people"></nav>
+</section>
+
+<div class="body">
+  <aside class="filters" aria-label="סינון">
+    <div class="fhead"><h2>סינון</h2><button id="resetFilters" class="link">איפוס</button></div>
+
+    <fieldset><legend>סוג קובץ</legend><div id="exts" class="exts"></div></fieldset>
+
+    <fieldset><legend>גודל (MB)</legend>
+      <div class="pair"><input id="minMB" type="number" min="0" step="0.1" placeholder="מ-" aria-label="גודל מינימלי במגה-בייט"><input id="maxMB" type="number" min="0" step="0.1" placeholder="עד" aria-label="גודל מקסימלי במגה-בייט"></div>
+    </fieldset>
+
+    <fieldset><legend>תאריך צילום</legend>
+      <div class="pair dates"><input id="from" type="date" aria-label="מתאריך"><input id="to" type="date" aria-label="עד תאריך"></div>
+    </fieldset>
+
+    <fieldset><legend>תיקייה</legend><input id="folder" role="combobox" aria-expanded="false" aria-controls="folderList" aria-autocomplete="list" aria-label="תיקייה" placeholder="חיפוש תיקייה" autocomplete="off" spellcheck="false"></fieldset>
+
+    <fieldset><legend>מקום צילום</legend><select id="city" aria-label="מקום צילום"></select><p id="cityNote" class="note"></p></fieldset>
+
+    <fieldset><legend>מספר אנשים</legend>
+      <select id="peopleCount">
+        <option value="any">הכל</option><option value="0">בלי פנים</option><option value="1">אדם אחד</option>
+        <option value="2">2 ומעלה</option><option value="3">3 ומעלה</option>
+      </select>
+    </fieldset>
+
+    <fieldset><legend>איכות (רזולוציה)</legend>
+      <select id="quality">
+        <option value="0">הכל</option><option value="2">2 מגה-פיקסל ומעלה</option><option value="8">8 מגה-פיקסל ומעלה</option><option value="-1">קטנות מ-1 מגה-פיקסל</option>
+      </select>
+    </fieldset>
+
+    <fieldset class="checks"><legend>הצג רק</legend>
+      <label><input type="checkbox" id="onlyLiked"> אהובים</label>
+      <label><input type="checkbox" id="onlySelected"> נבחרים</label>
+      <label><input type="checkbox" id="onlyPinned"> עם פין מיקום 📍</label>
+      <label><input type="checkbox" id="onlyDupes"> קבצים כפולים</label>
+      <label><input type="checkbox" id="onlyFailed"> קבצים שלא נקראו</label>
+    </fieldset>
+  </aside>
+
+  <main class="main">
+    <div class="bar-top">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-kind="all" aria-selected="true">הכל <span></span></button>
+        <button role="tab" data-kind="photo" aria-selected="false">תמונות <span></span></button>
+        <button role="tab" data-kind="video" aria-selected="false">סרטונים <span></span></button>
+      </div>
+      <input id="search" class="search" type="search" placeholder="חיפוש קובץ או אדם" aria-label="חיפוש לפי שם קובץ או שם אדם" title="Ctrl+F" autocomplete="off" spellcheck="false">
+      <label class="sort">מיון
+        <select id="sort">
+          <option value="date-desc">חדש לישן</option><option value="date-asc">ישן לחדש</option>
+          <option value="size-desc">הגדולים קודם</option><option value="size-asc">הקטנים קודם</option><option value="name">לפי שם</option>
+        </select>
+      </label>
+    </div>
+
+    <section id="personHead" class="person-head" hidden>
+      <img id="phImg" alt="">
+      <div class="ph-main">
+        <input id="phName" placeholder="הוסיפו שם" aria-label="שם האדם" maxlength="60">
+        <span id="phCount" class="muted"></span>
+        <div id="phGroups" class="gtabs" aria-label="קבוצות של האדם"></div>
+      </div>
+      <div class="ph-actions">
+        <button id="mergeBtn" class="btn">מיזוג עם אדם אחר…</button>
+        <button id="phClose" class="btn">הצג את כולם</button>
+      </div>
+      <div id="mergePop" class="pop" hidden>
+        <p class="muted">בחרו את מי למזג. הדומים ביותר מופיעים ראשונים.</p>
+        <div id="mergeList" class="merge-list"></div>
+      </div>
+    </section>
+
+    <div id="grid" class="grid" tabindex="-1">
+      <div id="canvas" class="canvas"></div>
+      <div id="empty" class="empty" hidden></div>
+    </div>
+
+    <div id="actions" class="actions" hidden>
+      <span id="selInfo"></span>
+      <button id="aLike" class="btn">אהבתי</button>
+      <button id="aUnlike" class="btn">הסר לייק</button>
+      <button id="aNotPerson" class="btn" hidden></button>
+      <button id="aAll" class="btn">בחר את כל המוצגים</button>
+      <button id="aClear" class="btn">ניקוי בחירה</button>
+      <button id="aExport" class="btn primary">ייצוא ל-ZIP…</button>
+    </div>
+    <footer class="status"><span id="stat"></span><span id="engine" class="muted"></span></footer>
+  </main>
+</div>
+
+<div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="תצוגת קובץ">
+  <div class="v-stage">
+    <button id="vPrev" class="v-nav prev" aria-label="הקודם">›</button>
+    <div id="vMedia" class="v-media"></div>
+    <button id="vNext" class="v-nav next" aria-label="הבא">‹</button>
+  </div>
+  <aside class="v-side">
+    <div class="v-top">
+      <button id="vLike" class="heart-btn" aria-label="אהבתי"><svg><use href="#heart"/></svg></button>
+      <button id="vSel" class="btn small">בחירה</button>
+      <button id="vClose" class="btn small" aria-label="סגירה">סגירה</button>
+    </div>
+    <h2 id="vName" class="v-name"></h2>
+    <dl id="vInfo" class="v-info"></dl>
+    <div class="v-links"><button id="vOpen" class="link">פתיחה בתוכנה של Windows</button><button id="vReveal" class="link">הצג בתיקייה</button><button id="vEdit" class="link">עריכה ב-Photopea</button></div>
+    <details id="vMap" class="v-map" open hidden><summary>מפה (GovMap)</summary><div id="vMapBox"></div></details>
+    <h3 id="vFacesTitle">אנשים בקובץ</h3>
+    <ul id="vFaces" class="v-faces"></ul>
+  </aside>
+</div>
+
+<dialog id="exportDlg" class="dlg">
+  <form method="dialog">
+    <h2>ייצוא ל-ZIP</h2>
+    <p id="exSummary"></p>
+    <p class="muted">הקבצים המקוריים לא זזים ולא משתנים. נוצר קובץ ZIP חדש עם עותקים.</p>
+    <fieldset>
+      <label><input type="radio" name="tree" value="0" checked> כל הקבצים בתיקייה אחת (שמות כפולים יקבלו מספר)</label>
+      <label><input type="radio" name="tree" value="1"> לשמור על מבנה התיקיות</label>
+    </fieldset>
+    <label><input type="checkbox" id="exReport"> לצרף דוח CSV (שם, נתיב מקורי, אנשים, לייק)</label>
+    <div class="dlg-actions">
+      <button value="cancel" class="btn">ביטול</button>
+      <button value="ok" class="btn primary">בחירת מיקום ושמירה…</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirmDlg" class="dlg">
+  <form method="dialog">
+    <p id="confirmText"></p>
+    <div class="dlg-actions"><button value="cancel" class="btn">ביטול</button><button value="ok" id="confirmOk" class="btn primary">אישור</button></div>
+  </form>
+</dialog>
+
+<dialog id="groupDlg" class="dlg">
+  <form method="dialog">
+    <h2>קבוצה חדשה</h2>
+    <label class="stack">שם הקבוצה <input id="groupName" maxlength="40" required placeholder="למשל: צבא, שכנים"></label>
+    <div class="dlg-actions"><button value="cancel" class="btn" formnovalidate>ביטול</button><button value="ok" class="btn primary">יצירה</button></div>
+  </form>
+</dialog>
+
+<dialog id="facesDlg" class="faces-dlg" aria-label="כל הפרצופים">
+  <header>
+    <h2>כל הפרצופים</h2>
+    <input id="facesSearch" type="search" placeholder="חיפוש לפי שם" aria-label="חיפוש לפי שם">
+    <div id="facesGroups" class="gtabs"></div>
+    <button id="facesClose" class="btn">סגירה</button>
+  </header>
+  <div id="facesGrid" class="faces-grid"></div>
+</dialog>
+
+<dialog id="peaDlg" class="pea-dlg" aria-label="עריכה ב-Photopea">
+  <header>
+    <h2 id="peaTitle"></h2>
+    <span id="peaState" class="muted" aria-live="polite"></span>
+    <button id="peaClose" class="btn">סגירה</button>
+  </header>
+  <div id="peaBox"></div>
+</dialog>
+
+<div id="folderList" class="folder-list" role="listbox" aria-label="תיקיות" hidden></div>
+<datalist id="names"></datalist>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+</body>
+</html>

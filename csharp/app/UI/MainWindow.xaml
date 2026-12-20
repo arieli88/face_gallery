@@ -1,0 +1,214 @@
+<Window x:Class="FaceGallery.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:FaceGallery.UI"
+        Title="גלריית פנים" Width="1280" Height="820" MinWidth="860" MinHeight="560" WindowStartupLocation="CenterScreen"
+        FlowDirection="RightToLeft" Language="he-IL" Background="{StaticResource Table}" Foreground="{StaticResource Ink}"
+        FontFamily="Segoe UI" FontSize="14" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+    <Window.Resources>
+        <!-- One photo on the contact sheet: the frame, and its caption underneath -->
+        <DataTemplate DataType="{x:Type ui:MediaItem}">
+            <Grid x:Name="tile" Margin="5,4" Background="Transparent" ToolTip="{Binding Details}" ToolTipService.InitialShowDelay="700">
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Button Style="{StaticResource Bare}" Click="Tile_Open" Focusable="False" AutomationProperties.Name="{Binding Name}">
+                    <Grid Background="{StaticResource Frame}">
+                        <TextBlock Text="{Binding Problem}" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="10"/>
+                        <Image Source="{Binding Thumb}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="LowQuality"/>
+                        <Border x:Name="play" Visibility="Collapsed" Background="#C01A2027" CornerRadius="3" Padding="6,2" Margin="7" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                            <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight">
+                                <Path Data="M0,0 L8,5 0,10 Z" Fill="White" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="{Binding DurationText}" Foreground="White" FontSize="12"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Button>
+                <Border x:Name="mark" BorderBrush="{StaticResource Marker}" BorderThickness="0" IsHitTestVisible="False"/>
+                <Border x:Name="cursor" BorderBrush="{StaticResource Ink}" BorderThickness="0" IsHitTestVisible="False"/>
+                <CheckBox x:Name="check" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="Tile_Select" Style="{StaticResource MarkBox}" Focusable="False" Opacity="0"
+                          HorizontalAlignment="Left" VerticalAlignment="Top" Margin="7" AutomationProperties.Name="סמן לייצוא"/>
+                <ToggleButton x:Name="heart" IsChecked="{Binding Liked, Mode=OneWay}" Click="Tile_Like" Style="{StaticResource Heart}" Focusable="False" Opacity="0"
+                              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="5" AutomationProperties.Name="לייק"/>
+                <DockPanel Grid.Row="1" Margin="1,4,1,2" TextElement.FontSize="12">
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding SizeText}" FlowDirection="LeftToRight" Foreground="{StaticResource Muted}" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" TextAlignment="Right"/>
+                </DockPanel>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsVideo}" Value="True"><Setter TargetName="play" Property="Visibility" Value="Visible"/></DataTrigger>
+                <Trigger SourceName="tile" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="check" Property="Opacity" Value="1"/><Setter TargetName="heart" Property="Opacity" Value="1"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding Liked}" Value="True"><Setter TargetName="heart" Property="Opacity" Value="1"/></DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="check" Property="Opacity" Value="1"/><Setter TargetName="mark" Property="BorderThickness" Value="4"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsCurrent}" Value="True"><Setter TargetName="cursor" Property="BorderThickness" Value="2"/></DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type ui:TileRow}">
+            <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemContainerStyle>
+                    <Style TargetType="ContentPresenter">
+                        <Setter Property="Width" Value="{Binding DataContext.Tile, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+                        <Setter Property="Height" Value="{Binding DataContext.Tile, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+                    </Style>
+                </ItemsControl.ItemContainerStyle>
+            </ItemsControl>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type ui:HeaderRow}">
+            <StackPanel Orientation="Horizontal" Margin="6,18,6,6">
+                <TextBlock Text="{Binding Text}" FontSize="19" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Count}" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="10,0,0,2"/>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="PersonTemplate" DataType="{x:Type ui:PersonItem}">
+            <ToggleButton IsChecked="{Binding IsSelected, Mode=TwoWay}" Click="Person_Click" Style="{StaticResource PersonButton}" MouseRightButtonUp="Person_Rename" ToolTip="לחיצה מסננת. כמה אנשים יחד מציגים רק קבצים שבהם כולם מופיעים."/>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+
+        <!-- Folder bar -->
+        <Border Background="{StaticResource Sheet}" Padding="16,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Button x:Name="BrowseButton" Content="בחר תיקייה" Click="Browse_Click" Margin="8,0,0,0" Padding="14,6"/>
+                    <Button x:Name="ScanButton" Content="סרוק" Click="Scan_Click" Style="{StaticResource Primary}" Margin="8,0,0,0" MinWidth="84"/>
+                </StackPanel>
+                <TextBlock Text="תיקייה" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <TextBox x:Name="PathBox" FlowDirection="LeftToRight" VerticalContentAlignment="Center" KeyDown="PathBox_KeyDown" AutomationProperties.Name="נתיב התיקייה"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Scan progress -->
+        <Border x:Name="ProgressPanel" Grid.Row="1" Background="{StaticResource Sheet}" Padding="16,0,16,12" Visibility="Collapsed">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Button x:Name="PauseButton" Content="השהה" Click="Pause_Click" Margin="12,0,0,0" MinWidth="76"/>
+                    <Button x:Name="StopButton" Content="עצור" Click="Stop_Click" Margin="8,0,0,0" MinWidth="64"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="ProgressText" Margin="0,0,0,5"/>
+                    <ProgressBar x:Name="ProgressBar" Height="5" Foreground="{StaticResource Ink}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- People -->
+        <Border Grid.Row="2" Background="{StaticResource Sheet}" Padding="10,0,10,8" Visibility="{Binding HasPeople, Converter={StaticResource Vis}}">
+            <ListBox ItemsSource="{Binding People}" ItemTemplate="{StaticResource PersonTemplate}" Style="{StaticResource PeopleList}" PreviewMouseWheel="People_Wheel" AutomationProperties.Name="אנשים"/>
+        </Border>
+
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="232"/><ColumnDefinition/></Grid.ColumnDefinitions>
+
+            <!-- Filters -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding HasFiles, Converter={StaticResource Vis}}">
+                <StackPanel Margin="16,16,14,90">
+                    <TextBlock Text="להציג" Style="{StaticResource FieldLabel}" Margin="0,0,0,4"/>
+                    <ComboBox ItemsSource="{Binding ShowChoices}" SelectedValuePath="Value" SelectedValue="{Binding Show}" AutomationProperties.Name="להציג"/>
+                    <TextBlock Text="סדר" Style="{StaticResource FieldLabel}"/>
+                    <ComboBox ItemsSource="{Binding OrderChoices}" SelectedValuePath="Value" SelectedValue="{Binding Order}" AutomationProperties.Name="סדר"/>
+                    <TextBlock Text="אנשים בתמונה" Style="{StaticResource FieldLabel}"/>
+                    <ComboBox ItemsSource="{Binding CrowdChoices}" SelectedValuePath="Value" SelectedValue="{Binding Crowd}" AutomationProperties.Name="אנשים בתמונה"/>
+                    <TextBlock Text="תיקיית משנה" Style="{StaticResource FieldLabel}"/>
+                    <ComboBox ItemsSource="{Binding FolderChoices}" SelectedValuePath="Value" SelectedValue="{Binding Folder}" AutomationProperties.Name="תיקיית משנה"/>
+                    <TextBlock Text="סוג קובץ" Style="{StaticResource FieldLabel}"/>
+                    <ComboBox ItemsSource="{Binding ExtChoices}" SelectedValuePath="Value" SelectedValue="{Binding Ext}" AutomationProperties.Name="סוג קובץ"/>
+                    <TextBlock Text="איכות" Style="{StaticResource FieldLabel}"/>
+                    <ComboBox ItemsSource="{Binding QualityChoices}" SelectedValuePath="Value" SelectedValue="{Binding Quality}" AutomationProperties.Name="איכות"/>
+                    <TextBlock Text="גודל ב־MB" Style="{StaticResource FieldLabel}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <TextBlock Text="מ־" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBox Grid.Column="1" Text="{Binding MinMb, UpdateSourceTrigger=PropertyChanged, Delay=300}" AutomationProperties.Name="גודל מינימלי"/>
+                        <TextBlock Grid.Column="2" Text="עד" VerticalAlignment="Center" Margin="8,0,6,0"/>
+                        <TextBox Grid.Column="3" Text="{Binding MaxMb, UpdateSourceTrigger=PropertyChanged, Delay=300}" AutomationProperties.Name="גודל מקסימלי"/>
+                    </Grid>
+                    <TextBlock Text="מתאריך" Style="{StaticResource FieldLabel}"/>
+                    <DatePicker SelectedDate="{Binding From}" AutomationProperties.Name="מתאריך"/>
+                    <TextBlock Text="עד תאריך" Style="{StaticResource FieldLabel}"/>
+                    <DatePicker SelectedDate="{Binding To}" AutomationProperties.Name="עד תאריך"/>
+                    <Button Content="נקה סינון" Click="ClearFilters_Click" Margin="0,18,0,0" HorizontalAlignment="Stretch" IsEnabled="{Binding IsFiltered}"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Gallery -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <DockPanel Margin="10,14,22,2" Visibility="{Binding HasFiles, Converter={StaticResource Vis}}">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <TextBlock Text="{Binding CountText}" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                        <Button Content="סמן את כל המוצגים" Click="SelectShown_Click" Margin="0,0,8,0"/>
+                        <Button Content="סמן את כל הלייקים" Click="SelectLiked_Click"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                        <RadioButton x:Name="KindAll" Style="{StaticResource Tab}" Content="{Binding AllCount}" Tag="All" IsChecked="True" Click="Kind_Click"/>
+                        <RadioButton x:Name="KindPhotos" Style="{StaticResource Tab}" Content="{Binding PhotoCount}" Tag="Photos" Click="Kind_Click"/>
+                        <RadioButton x:Name="KindVideos" Style="{StaticResource Tab}" Content="{Binding VideoCount}" Tag="Videos" Click="Kind_Click"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- The chosen person: name them right here -->
+                <Border Grid.Row="1" Background="{StaticResource Sheet}" Margin="10,10,22,2" Padding="14,10" CornerRadius="6" Visibility="{Binding HasOnePerson, Converter={StaticResource Vis}}">
+                    <DockPanel DataContext="{Binding OnePerson}">
+                        <Ellipse Width="56" Height="56" FlowDirection="LeftToRight" Margin="0,0,14,0"><Ellipse.Fill><ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse>
+                        <Button DockPanel.Dock="Left" Content="מזג עם אדם אחר" Click="Merge_Click" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        <Button DockPanel.Dock="Left" Content="שמור שם" Click="SaveName_Click" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                        <Grid VerticalAlignment="Center">
+                            <TextBox x:Name="NameBox" Text="{Binding Name, Mode=OneWay}" FontSize="18" MaxLength="60" KeyDown="NameBox_KeyDown" AutomationProperties.Name="שם האדם"/>
+                            <TextBlock Text="מי זה? כתוב שם" FontSize="18" Foreground="{StaticResource Muted}" IsHitTestVisible="False" VerticalAlignment="Center" Margin="13,0">
+                                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=NameBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </DockPanel>
+                </Border>
+
+                <ListBox x:Name="Gallery" Grid.Row="2" ItemsSource="{Binding Rows}" Style="{StaticResource RowList}" SizeChanged="Gallery_SizeChanged" Margin="5,0,0,0" AutomationProperties.Name="גלריה"/>
+
+                <TextBlock Grid.Row="2" Text="אין קבצים שמתאימים לסינון. נקה את הסינון כדי לראות הכל." FontSize="16" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource Vis}}"/>
+            </Grid>
+
+            <!-- First run -->
+            <StackPanel x:Name="Welcome" Grid.ColumnSpan="2" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460">
+                <TextBlock Text="בחר תיקייה עם תמונות וסרטונים" FontSize="26" FontWeight="SemiBold" TextAlignment="Center"/>
+                <TextBlock x:Name="WelcomeText" TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource Muted}" FontSize="15" Margin="0,10,0,20"
+                           Text="התוכנה תמצא את הפנים גם בתיקיות המשנה ותקבץ אותן לפי אנשים. הכל נשאר במחשב שלך, והקבצים המקוריים לא משתנים."/>
+                <Button Content="בחר תיקייה" Click="Browse_Click" Style="{StaticResource Primary}" HorizontalAlignment="Center" Padding="26,9" FontSize="15"/>
+            </StackPanel>
+
+            <!-- Selection bar -->
+            <Border x:Name="ActionBar" Grid.ColumnSpan="2" VerticalAlignment="Bottom" HorizontalAlignment="Center" Background="{StaticResource Ink}" CornerRadius="8" Padding="18,10" Margin="16"
+                    Visibility="{Binding HasSelection, Converter={StaticResource Vis}}">
+                <StackPanel Orientation="Horizontal">
+                    <Rectangle Width="5" Fill="{StaticResource Marker}" Margin="0,2,10,2"/>
+                    <TextBlock Text="{Binding SelectionText}" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,18,0"/>
+                    <StackPanel x:Name="ExportOptions" Orientation="Horizontal">
+                        <Button Content="הסר מהאדם הזה" Click="RemoveFromPerson_Click" Style="{StaticResource OnInk}" Visibility="{Binding HasOnePerson, Converter={StaticResource Vis}}" ToolTip="לזיהוי שגוי. הקבצים עצמם לא נמחקים."/>
+                        <Button Content="נקה בחירה" Click="ClearSelection_Click" Style="{StaticResource OnInk}"/>
+                        <CheckBox x:Name="KeepTree" Style="{StaticResource CheckOnInk}" Content="שמור מבנה תיקיות" Margin="10,0,0,0"/>
+                        <CheckBox x:Name="WithReport" Style="{StaticResource CheckOnInk}" Content="צרף דוח CSV" Margin="14,0,16,0"/>
+                        <Button Content="צור ZIP" Click="Export_Click" Style="{StaticResource Yellow}"/>
+                    </StackPanel>
+                    <StackPanel x:Name="ExportBusy" Orientation="Horizontal" Visibility="Collapsed">
+                        <ProgressBar x:Name="ExportProgress" Width="220" Height="6" Maximum="1" Foreground="{StaticResource Marker}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <Button Content="בטל" Click="CancelExport_Click" Style="{StaticResource OnInk}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <ui:Viewer x:Name="Viewer" Grid.RowSpan="4" Visibility="Collapsed"/>
+
+        <Border x:Name="Notice" Grid.RowSpan="4" Background="{StaticResource Sheet}" BorderBrush="{StaticResource Ink}" BorderThickness="1" CornerRadius="6" Padding="16,10" MaxWidth="560"
+                VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,72,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="NoticeText" TextWrapping="Wrap" MaxWidth="360" VerticalAlignment="Center"/>
+                <Button x:Name="NoticeAction" Margin="14,0,0,0" Click="NoticeAction_Click"/>
+                <Button Content="סגור" Margin="8,0,0,0" Click="NoticeClose_Click"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

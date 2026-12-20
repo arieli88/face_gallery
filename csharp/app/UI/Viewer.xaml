@@ -1,0 +1,64 @@
+<UserControl x:Class="FaceGallery.UI.Viewer"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:FaceGallery.UI" Background="{StaticResource Ink}" Foreground="White">
+    <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="292"/><ColumnDefinition/></Grid.ColumnDefinitions>
+
+        <!-- Who is here, and what the file is -->
+        <ScrollViewer Background="{StaticResource Sheet}" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="18" TextElement.Foreground="{StaticResource Ink}">
+                <TextBlock x:Name="FacesTitle" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <ItemsControl x:Name="FaceList" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type ui:FaceItem}">
+                            <DockPanel Margin="0,0,0,14">
+                                <Ellipse Width="54" Height="54" FlowDirection="LeftToRight" Margin="0,0,12,0" VerticalAlignment="Top"><Ellipse.Fill><ImageBrush ImageSource="{Binding Crop}" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse>
+                                <StackPanel>
+                                    <ComboBox IsEditable="True" Text="{Binding Name, Mode=OneWay}" ItemsSource="{Binding Names, RelativeSource={RelativeSource AncestorType=ui:Viewer}}" KeyDown="FaceName_KeyDown" DropDownClosed="FaceName_Picked"
+                                              ToolTip="כתוב שם ולחץ Enter" AutomationProperties.Name="שם האדם"/>
+                                    <WrapPanel Margin="0,5,0,0">
+                                        <Button Content="שמור שם" Click="FaceSave_Click" Padding="9,3" FontSize="12" Margin="0,0,6,4"/>
+                                        <Button Content="זה לא האדם" Click="FaceReject_Click" Padding="9,3" FontSize="12" Margin="0,0,6,4" Visibility="{Binding InGroup, Converter={StaticResource Vis}}"/>
+                                        <Button Content="{Binding TimeText}" Click="FaceTime_Click" Padding="9,3" FontSize="12" Margin="0,0,0,4" Visibility="{Binding HasTime, Converter={StaticResource Vis}}" ToolTip="קפוץ לרגע הזה בסרטון"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="פרטי הקובץ" FontSize="17" FontWeight="SemiBold" Margin="0,10,0,8"/>
+                <TextBlock x:Name="NameText" TextWrapping="Wrap" FontWeight="SemiBold" FlowDirection="LeftToRight" TextAlignment="Right"/>
+                <TextBlock x:Name="InfoText" TextWrapping="Wrap" Margin="0,4,0,0" LineHeight="21"/>
+                <TextBlock x:Name="DirText" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,12" FlowDirection="LeftToRight" TextAlignment="Right"/>
+                <Button Content="הצג בתיקייה" Click="Reveal_Click" HorizontalAlignment="Stretch" Margin="0,0,0,8"/>
+                <Button Content="פתח בתוכנה של Windows" Click="OpenOutside_Click" HorizontalAlignment="Stretch"/>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <DockPanel Margin="16,12">
+                <Button DockPanel.Dock="Left" Content="סגור" Click="Close_Click" Style="{StaticResource OnInk}" Margin="0" ToolTip="Esc"/>
+                <TextBlock x:Name="Position" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,18,0" Foreground="#B8C0C7"/>
+                <StackPanel Orientation="Horizontal">
+                    <ToggleButton x:Name="LikeButton" IsChecked="{Binding Liked, Mode=OneWay}" Click="Like_Click" Style="{StaticResource Heart}" ToolTip="לייק (L)" AutomationProperties.Name="לייק" Focusable="False"/>
+                    <CheckBox x:Name="SelectBox" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="Select_Click" Style="{StaticResource CheckOnInk}" Content="לייצוא" Margin="16,0,0,0" ToolTip="סימון לייצוא (רווח)" Focusable="False"/>
+                </StackPanel>
+            </DockPanel>
+
+            <Grid Grid.Row="1" FlowDirection="LeftToRight" ClipToBounds="True">
+                <Image x:Name="Photo" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <MediaElement x:Name="Video" LoadedBehavior="Manual" UnloadedBehavior="Manual" ScrubbingEnabled="True" Stretch="Uniform" MediaOpened="Video_Opened" MediaEnded="Video_Ended" MediaFailed="Video_Failed" MouseLeftButtonUp="Video_Click"/>
+                <TextBlock x:Name="Message" FlowDirection="RightToLeft" FontSize="16" TextWrapping="Wrap" MaxWidth="420" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Button x:Name="NextButton" HorizontalAlignment="Left" Click="Next_Click" Style="{StaticResource OnInk}" Margin="12" Padding="12,16" AutomationProperties.Name="הבא" Focusable="False"><Path Data="M8,0 L0,8 8,16" Stroke="White" StrokeThickness="2.5"/></Button>
+                <Button x:Name="PrevButton" HorizontalAlignment="Right" Click="Prev_Click" Style="{StaticResource OnInk}" Margin="12" Padding="12,16" AutomationProperties.Name="הקודם" Focusable="False"><Path Data="M0,0 L8,8 0,16" Stroke="White" StrokeThickness="2.5"/></Button>
+            </Grid>
+
+            <DockPanel x:Name="Controls" Grid.Row="2" Margin="16,10,16,14" FlowDirection="LeftToRight">
+                <Button x:Name="PlayButton" Content="השהה" Click="Play_Click" Style="{StaticResource OnInk}" Margin="0,0,12,0" MinWidth="74" Focusable="False"/>
+                <TextBlock x:Name="TimeText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0" MinWidth="92" TextAlignment="Right"/>
+                <Slider x:Name="Seek" VerticalAlignment="Center" IsMoveToPointEnabled="True" ValueChanged="Seek_Changed" Focusable="False" AutomationProperties.Name="מיקום בסרטון"/>
+            </DockPanel>
+        </Grid>
+    </Grid>
+</UserControl>

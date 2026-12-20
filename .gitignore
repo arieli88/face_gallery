@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+bin/
+obj/
+dist/
+data/
+*.db
+settings.json
+/csharp/**/models/
+/csharp/FaceGallery/
