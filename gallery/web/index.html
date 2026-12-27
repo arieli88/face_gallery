@@ -39,6 +39,10 @@
   <fieldset><legend>גודל התמונות ברשת</legend><div class="exts">
     <label><input type="radio" name="size" value="small"> קטן</label><label><input type="radio" name="size" value="medium"> בינוני</label><label><input type="radio" name="size" value="large"> גדול</label>
   </div></fieldset>
+  <fieldset class="checks"><legend>אייקונים</legend>
+    <label><input type="checkbox" name="hide_small"> להסתיר אייקונים ותמונות זעירות</label>
+    <p class="note">תמונות עד 256 פיקסלים שאין בהן פנים. תמונה עם אדם או עם לייק תמיד מוצגת.</p>
+  </fieldset>
   <fieldset class="checks"><legend>מפה</legend>
     <label><input type="checkbox" name="map"> להציג מפה ליד תמונות עם מיקום</label>
     <p class="note">כשהמפה מוצגת, מיקום התמונה הפתוחה נשלח לאתר GovMap. כשהיא כבויה, שום מיקום לא נשלח.</p>
@@ -60,6 +64,7 @@
 <section id="peopleBar" class="people-bar" aria-label="אנשים" hidden>
   <div class="groups">
     <div id="groups" class="gtabs"></div>
+    <button id="sameBtn" class="btn small" hidden>איחוד אנשים כפולים…</button>
     <button id="allFaces" class="btn small"></button>
   </div>
   <nav id="people" class="people"></nav>
@@ -138,6 +143,7 @@
       </div>
     </section>
 
+    <div id="when" class="when" aria-hidden="true" hidden></div>
     <div id="grid" class="grid" tabindex="-1">
       <div id="canvas" class="canvas"></div>
       <div id="empty" class="empty" hidden></div>
@@ -152,7 +158,7 @@
       <button id="aClear" class="btn">ניקוי בחירה</button>
       <button id="aExport" class="btn primary">ייצוא ל-ZIP…</button>
     </div>
-    <footer class="status"><span id="stat"></span><span id="engine" class="muted"></span></footer>
+    <footer class="status"><span class="stats"><span id="stat"></span><button id="statIcons" class="link" title="להציג אותם" hidden></button><button id="statFailed" class="link" title="להציג אותם" hidden></button></span><span id="engine" class="muted"></span></footer>
   </main>
 </div>
 
@@ -207,6 +213,18 @@
     <label class="stack">שם הקבוצה <input id="groupName" maxlength="40" required placeholder="למשל: צבא, שכנים"></label>
     <div class="dlg-actions"><button value="cancel" class="btn" formnovalidate>ביטול</button><button value="ok" class="btn primary">יצירה</button></div>
   </form>
+</dialog>
+
+<dialog id="sameDlg" class="dlg same-dlg" aria-label="איחוד אנשים כפולים">
+  <h2>זה אותו אדם?</h2>
+  <p id="sameLeft" class="muted" aria-live="polite"></p>
+  <div id="samePair" class="same-pair"></div>
+  <div id="sameButtons" class="same-buttons">
+    <button id="sameYes" class="btn primary">אותו אדם</button>
+    <button id="sameNo" class="btn">אנשים שונים</button>
+    <button id="sameSkip" class="btn">לא בטוח</button>
+  </div>
+  <div class="dlg-actions"><button id="sameClose" class="btn">סיום</button><button id="sameUndo" class="link" hidden>ביטול האיחוד האחרון</button></div>
 </dialog>
 
 <dialog id="facesDlg" class="faces-dlg" aria-label="כל הפרצופים">

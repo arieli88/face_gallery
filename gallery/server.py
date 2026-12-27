@@ -17,8 +17,8 @@ log = logging.getLogger('gallery')
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
 NATIVE = {'.jpg', '.jpeg', '.jfif', '.png', '.webp', '.gif', '.bmp', '.avif'}  # the window shows these as they are
 dialog_lock = threading.Lock()
-CHOICES = {'theme': ('light', 'dark', 'auto'), 'size': ('small', 'medium', 'large'), 'map': (True, False)}
-DEFAULTS = {'theme': 'light', 'size': 'medium', 'map': True, 'skip': []}
+CHOICES = {'theme': ('light', 'dark', 'auto'), 'size': ('small', 'medium', 'large'), 'map': (True, False), 'hide_small': (True, False)}
+DEFAULTS = {'theme': 'light', 'size': 'medium', 'map': True, 'hide_small': True, 'skip': []}
 SYSTEM_FOLDERS = [canonical(p) for v in ('SystemRoot', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData') if os.path.isdir(p := os.environ.get(v, ''))]
 
 
@@ -177,14 +177,18 @@ def create(app_state):
     @app.get('/api/library')
     def library():
         root = canonical(request.args.get('root', ''))
+        people = dict(faces=[[x[0], x[1], x[2], round(x[3], 4), round(x[4], 4), round(x[5], 4), round(x[6], 4), x[7]] for x in st.db.faces(root)],
+                      persons=[list(p) for p in st.db.persons()], groups=st.db.groups())
+        if request.args.get('people'):  # after naming or merging: the window already has the files, by far the larger part
+            return jsonify(root=root, **people)
+        version = st.version  # taken first: a change made while reading then triggers another load
         cut = len(root.rstrip('\\')) + 1
         # Only folders inside the root: someone who opens a skipped folder itself wants to see it.
         inside = root.rstrip('\\').lower() + '\\'
         hidden = tuple(s.lower() + '\\' for s in st.preferences()['skip'] if s.lower().startswith(inside) and s.lower() != inside)
         files = [[f[0], f[1][cut:], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12] // 1_000_000]
                  + ([f[13], f[14], city(round(f[13], 3), round(f[14], 3))] if f[13] is not None else []) for f in st.db.files(root) if not (hidden and f[1].lower().startswith(hidden))]
-        faces = [[x[0], x[1], x[2], round(x[3], 4), round(x[4], 4), round(x[5], 4), round(x[6], 4), x[7]] for x in st.db.faces(root)]
-        return jsonify(root=root, files=files, faces=faces, persons=[list(p) for p in st.db.persons()], groups=st.db.groups(), version=st.version)
+        return jsonify(root=root, files=files, version=version, **people)
 
     @app.post('/api/pick-folder')
     def pick_folder():
@@ -251,8 +255,22 @@ def create(app_state):
     @app.post('/api/person/merge')
     def merge():
         b = body()
-        st.db.merge(int(b['src']), int(b['dst']))
+        return ok(moved=st.db.merge(int(b['src']), int(b['dst'])))
+
+    @app.post('/api/person/split')
+    def split():
+        st.db.split([int(i) for i in body().get('faces', [])])
         return ok()
+
+    @app.post('/api/person/distinct')
+    def distinct():
+        b = body()
+        st.db.set_distinct(int(b['a']), int(b['b']))
+        return ok()
+
+    @app.get('/api/people/look-alikes')
+    def look_alikes():
+        return jsonify(st.db.look_alikes(st.engine.name, st.engine.thresholds[0]))
 
     @app.post('/api/group/add')
     def group_add():
@@ -309,12 +327,12 @@ def create(app_state):
     def view(fid):
         path = source(fid)[0]
         if os.path.splitext(path)[1].lower() in NATIVE:
-            return send_file(imaging.lp(path), conditional=True, max_age=0)
+            return send_file(imaging.lp(path), conditional=True, max_age=300)
         try:
             img = imaging.load_image(path, 2560)[0]
         except Exception:
             abort(415)
-        return Response(imaging.jpeg(img, quality=90), mimetype='image/jpeg')
+        return Response(imaging.jpeg(img, quality=90), mimetype='image/jpeg', headers={'Cache-Control': 'private, max-age=300'})
 
     @app.get('/original/<int:fid>')
     def original(fid):

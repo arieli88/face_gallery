@@ -46,7 +46,7 @@ input:not([type=checkbox]):not([type=radio]), select { border: 1px solid var(--f
 /* people strip */
 .people-bar { background: var(--sheet); border-bottom: 1px solid var(--frame); flex-shrink: 0; }
 .groups { display: flex; align-items: center; gap: 12px; padding: 8px 18px 0; }
-.groups > .btn { margin-inline-start: auto; }
+.groups > .gtabs { margin-inline-end: auto; }
 .gtabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .gtab { border: 1px solid var(--frame); background: var(--print); border-radius: 999px; padding: 2px 12px; font-size: 13px; cursor: pointer; }
 .gtab:hover { border-color: var(--edge); }
@@ -157,16 +157,23 @@ option { color: light-dark(#000, #E9ECEF); background: var(--print); }
 .actions .btn.primary { background: var(--marker); color: var(--on-marker); border-color: var(--marker); font-weight: 600; }
 .status { display: flex; justify-content: space-between; padding: 5px 18px; font-size: 12.5px; border-top: 1px solid var(--frame); background: var(--sheet); }
 
+.stats { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.status .link { font-size: inherit; color: var(--muted); }
+.when { position: absolute; top: 72px; left: 30px; z-index: 5; padding: 5px 14px; border-radius: 999px; background: var(--strip); color: #fff; font-weight: 600; pointer-events: none; }
+
 /* viewer */
 .viewer { position: fixed; inset: 0; z-index: 50; display: flex; background: #12161B; color: #E9ECEF; color-scheme: dark; }
-.v-stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; padding: 24px 64px; }
+.v-stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; padding: 24px 64px; overflow: hidden; }
 .v-media { max-width: 100%; max-height: 100%; display: flex; align-items: center; justify-content: center; }
+.pic.zoomed { cursor: grab; will-change: transform; }
+.pic.zoomed:active { cursor: grabbing; }
+.v-media { touch-action: none; }
 .pic { position: relative; display: inline-block; line-height: 0; }
 .pic img { max-width: calc(100vw - 460px); max-height: calc(100vh - 48px); display: block; }
 .v-media video { max-width: calc(100vw - 460px); max-height: calc(100vh - 48px); background: #000; }
 .fbox { position: absolute; border: 2px solid rgba(255, 255, 255, .0); border-radius: 4px; transition: border-color .12s; pointer-events: none; }
 .fbox.on { border-color: var(--marker); box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); }
-.v-nav { direction: ltr; /* right-to-left text mirrors the ‹ › characters */ position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .08); color: #fff; font-size: 32px; cursor: pointer; }
+.v-nav { z-index: 1; direction: ltr; /* right-to-left text mirrors the ‹ › characters */ position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .08); color: #fff; font-size: 32px; cursor: pointer; }
 .v-nav:hover { background: rgba(255, 255, 255, .16); }
 .v-nav.prev { right: 12px; }
 .v-nav.next { left: 12px; }
@@ -228,6 +235,17 @@ option { color: light-dark(#000, #E9ECEF); background: var(--print); }
 .about { margin: 0; }
 .about b { display: block; }
 .skip-add { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+/* one person split in two */
+.same-dlg { width: min(640px, 94vw); }
+.same-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: 236px; }
+.same-pair > p { grid-column: 1 / -1; }
+.same-pair figure { margin: 0; text-align: center; }
+.same-pair figcaption { margin-top: 8px; }
+.same-faces { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.same-faces img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+.same-faces img:first-child { grid-column: 1 / -1; width: 150px; margin: 0 auto; border-radius: 50%; }
+.same-buttons { display: flex; justify-content: center; gap: 8px; margin-top: 18px; }
 
 /* dialogs, toasts */
 .dlg label.stack { flex-direction: column; gap: 4px; }

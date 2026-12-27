@@ -24,6 +24,8 @@ CREATE INDEX IF NOT EXISTS faces_file ON faces(file_id);
 CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id, quality);
 CREATE TABLE IF NOT EXISTS rejections(face_id INTEGER NOT NULL REFERENCES faces(id) ON DELETE CASCADE,
   person_id INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE, PRIMARY KEY(face_id, person_id));
+CREATE TABLE IF NOT EXISTS distinct_people(a INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+  b INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE, PRIMARY KEY(a, b), CHECK(a < b));
 """
 
 # Runs once on libraries made before locations and people groups existed.
@@ -201,13 +203,28 @@ class Db:
             c.execute("UPDATE persons SET name = ? WHERE id = ?", (name, person))
 
     def merge(self, src, dst):
+        """Returns the faces that moved, so the merge can be undone."""
         if src == dst:
-            return
+            return []
         with self.write() as c:
+            moved = [r[0] for r in c.execute("SELECT id FROM faces WHERE person_id = ?", (src,))]
+            c.execute("""INSERT OR IGNORE INTO distinct_people SELECT min(o, :dst), max(o, :dst)
+                         FROM (SELECT a + b - :src AS o FROM distinct_people WHERE :src IN (a, b)) WHERE o <> :dst""", dict(src=src, dst=dst))
             c.execute("UPDATE faces SET person_id = ? WHERE person_id = ?", (dst, src))
             c.execute("INSERT OR IGNORE INTO person_groups SELECT ?, group_id FROM person_groups WHERE person_id = ?", (dst, src))
             c.execute("UPDATE persons SET name = COALESCE(name, (SELECT name FROM persons WHERE id = ?)) WHERE id = ?", (src, dst))
             c.execute("DELETE FROM persons WHERE id = ?", (src,))
+        return moved
+
+    def split(self, faces):
+        """Undoes a merge: these faces become an unnamed person of their own."""
+        with self.write() as c:
+            pid = c.execute("INSERT INTO persons(name) VALUES(NULL) RETURNING id").fetchone()[0]
+            c.executemany("UPDATE faces SET person_id = ? WHERE id = ?", [(pid, f) for f in faces])
+
+    def set_distinct(self, a, b):
+        with self.write() as c:
+            c.execute("INSERT OR IGNORE INTO distinct_people VALUES(?, ?)", (min(a, b), max(a, b)))
 
     def groups(self):
         members = {}
@@ -274,6 +291,24 @@ class Db:
             for g in cl.finish(rejected):
                 pid = g.person or c.execute("INSERT INTO persons(name) VALUES(NULL) RETURNING id").fetchone()[0]
                 c.executemany("UPDATE faces SET person_id = ? WHERE id = ?", [(pid, f) for f in g.faces])
+
+    def look_alikes(self, engine, threshold, limit=60):
+        """Pairs that may be one person split in two, most alike first. Skips pairs already answered and pairs with two names."""
+        c = self.conn()
+        sums = self._sums(c, engine)
+        if len(sums) < 2:
+            return []
+        ids = np.array(sorted(sums))
+        units = np.array([sums[i][0] / max(np.linalg.norm(sums[i][0]), 1e-9) for i in ids.tolist()])
+        pairs = []
+        for i in range(0, len(ids), 512):  # in slices: thousands of people squared would not fit a small computer's memory
+            sims = units[i:i + 512] @ units.T
+            for a, b in np.argwhere(sims >= threshold):
+                if a + i < b:
+                    pairs.append((float(sims[a, b]), int(ids[a + i]), int(ids[b])))
+        named = {r[0] for r in c.execute("SELECT id FROM persons WHERE name IS NOT NULL")}
+        done = set(c.execute("SELECT a, b FROM distinct_people").fetchall())
+        return [(a, b) for _, a, b in sorted(pairs, reverse=True) if (a, b) not in done and not (a in named and b in named)][:limit]
 
     def most_similar(self, person):
         """Other people ordered by how much they look like this one, for the merge list."""

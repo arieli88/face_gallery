@@ -13,6 +13,7 @@ from . import Cancelled, imaging
 from .db import CLOUD, DONE, FAILED, PENDING
 
 WORK, THUMB, CROP = 1280, 360, 128
+ICON = 64  # pictures up to this size are icons: looking for faces in them costs a lot and finds nothing useful
 SYSTEM, RECALL_ON_OPEN, RECALL_ON_ACCESS = 0x4, 0x40000, 0x400000
 MEDIA = imaging.PHOTOS | imaging.VIDEOS
 log = logging.getLogger('gallery')
@@ -188,7 +189,7 @@ class Scanner:
 
     def _photo(self, row):
         img, w, h, taken = imaging.load_image(row['path'], WORK)
-        faces = [self._face(f, img, None) for f in self.engine.analyze(img)]
+        faces = [self._face(f, img, None) for f in (self.engine.analyze(img) if max(w, h) > ICON else [])]
         return dict(id=row['id'], width=w, height=h, taken=_ms(taken), duration_ms=0, thumb=imaging.jpeg(img, THUMB), status=DONE, error=None, faces=faces, gps=imaging.gps(row['path']))
 
     def _video(self, row):

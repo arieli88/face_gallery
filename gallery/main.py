@@ -1,6 +1,7 @@
 """Starts the server and opens it in its own window. A second launch just opens another window on the running copy."""
 import argparse
 import logging
+import logging.handlers
 import os
 import secrets
 import socket
@@ -20,7 +21,7 @@ IDLE = 180  # seconds without a word from the window before the server quits (mi
 def _running(info):
     try:
         port, token = open(info, encoding='utf-8').read().split()
-        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/alive', timeout=1):
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/alive', timeout=20):
             return int(port), token
     except Exception:
         return None
@@ -44,32 +45,47 @@ def main():
     a = ap.parse_args()
 
     os.makedirs(DATA, exist_ok=True)
-    logging.basicConfig(filename=os.path.join(DATA, 'log.txt'), level=logging.WARNING, encoding='utf-8',
-                        format='%(asctime)s %(levelname)s %(message)s')
+    logging.basicConfig(handlers=[logging.handlers.RotatingFileHandler(os.path.join(DATA, 'log.txt'), maxBytes=1 << 20, backupCount=1, encoding='utf-8')],
+                        level=logging.WARNING, format='%(asctime)s %(levelname)s %(message)s')
+    logging.getLogger('werkzeug').setLevel(logging.WARNING)  # otherwise every request is written to the log
     info, profile = os.path.join(DATA, 'running.txt'), os.path.join(DATA, 'window')
     if not a.no_window and (r := _running(info)):
         _window(f'http://127.0.0.1:{r[0]}/?t={r[1]}', profile)
         return
 
+    # The port listens, and the window opens, before the slow imports: the window's first request simply waits for them.
+    sock = socket.socket()
+    sock.bind(('127.0.0.1', a.port))
+    sock.listen(128)
+    port, token = sock.getsockname()[1], a.token or secrets.token_urlsafe(24)
+    with open(info, 'w', encoding='utf-8') as fh:
+        fh.write(f'{port} {token}')
+    url = f'http://127.0.0.1:{port}/?t={token}'
+    print(url, flush=True)
+    proc = None if a.no_window else _window(url, profile)
+    try:
+        _serve(a, sock, port, token, proc)
+    except Exception:
+        logging.exception('the program stopped')
+        raise
+    finally:
+        try:
+            if open(info, encoding='utf-8').read().startswith(f'{port} '):
+                os.remove(info)
+        except OSError:
+            pass
+
+
+def _serve(a, sock, port, token, proc):
     from werkzeug.serving import make_server
 
     from .db import Db
     from .engine import FaceEngine
     from .server import App, create
 
-    with socket.socket() as s:
-        s.bind(('127.0.0.1', a.port))
-        port = s.getsockname()[1]
-    token = a.token or secrets.token_urlsafe(24)
     state = App(Db(os.path.join(DATA, 'gallery.db')), FaceEngine(MODELS, logging.warning), token, port, os.path.join(DATA, 'settings.json'))
-    server = make_server('127.0.0.1', port, create(state), threaded=True)
+    server = make_server('127.0.0.1', port, create(state), threaded=True, fd=sock.fileno())
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    with open(info, 'w', encoding='utf-8') as fh:
-        fh.write(f'{port} {token}')
-    url = f'http://127.0.0.1:{port}/?t={token}'
-    print(url, flush=True)
-
-    proc = None if a.no_window else _window(url, profile)
     started = time.monotonic()
     try:
         while True:
@@ -84,11 +100,6 @@ def main():
     finally:
         state.stop()
         server.shutdown()
-        try:
-            if open(info, encoding='utf-8').read().startswith(f'{port} '):
-                os.remove(info)
-        except OSError:
-            pass
 
 
 if __name__ == '__main__':

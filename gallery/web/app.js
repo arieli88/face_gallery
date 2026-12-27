@@ -54,7 +54,7 @@ let S = null, systemFolders = [];  // the settings, and the folders Windows and 
 let list = [];           // files shown, in order
 const sel = new Set();   // chosen file ids
 let anchor = null;       // for shift-click ranges
-let loading = false, lastLoad = 0, viewerIndex = -1;
+let loading = null, lastLoad = 0, loadTook = 0, viewerIndex = -1;
 const F = defaults();
 
 function defaults() {
@@ -62,13 +62,13 @@ function defaults() {
 }
 
 function ingest(d) {
-  const byId = new Map(), facesByFile = new Map(), personFiles = new Map(), hashes = new Map(), exts = new Map(), cities = new Map(), dirs = new Set();
+  if (!d.files) Object.assign(d, { files: L.files.map(f => f.raw), version: L.version });  // only the people changed
+  const byId = new Map(), facesByFile = new Map(), personFiles = new Map(), hashes = new Map(), cities = new Map(), dirs = new Set();
   const files = d.files.map(a => {
     const rel = a[1], cut = rel.lastIndexOf('\\'), name = rel.slice(cut + 1), dot = name.lastIndexOf('.');
-    const f = { id: a[0], rel, name, lname: name.toLowerCase(), dir: cut < 0 ? '' : rel.slice(0, cut), ext: dot < 0 ? '' : name.slice(dot + 1).toLowerCase(), size: a[2], video: !!a[3], w: a[4], h: a[5],
+    const f = { raw: a, id: a[0], rel, name, lname: name.toLowerCase(), dir: cut < 0 ? '' : rel.slice(0, cut), ext: dot < 0 ? '' : name.slice(dot + 1).toLowerCase(), size: a[2], video: !!a[3], w: a[4], h: a[5],
       taken: a[6], dur: a[7], liked: !!a[8], status: a[9], error: a[10], hash: a[11], mtime: a[12], lat: a[13], lon: a[14], city: a[15] || '', faces: [], dup: false };
     byId.set(f.id, f);
-    exts.set(f.ext, (exts.get(f.ext) || 0) + 1);
     if (f.city) cities.set(f.city, (cities.get(f.city) || 0) + 1);
     for (let p = f.dir; p; p = p.slice(0, Math.max(0, p.lastIndexOf('\\')))) { dirs.add(p); if (p.indexOf('\\') < 0) break; }
     if (f.hash) hashes.set(f.hash, (hashes.get(f.hash) || 0) + 1);
@@ -91,14 +91,20 @@ function ingest(d) {
     .sort((a, b) => a.name && b.name ? a.name.localeCompare(b.name, 'he', { numeric: true }) : (!!b.name - !!a.name) || b.count - a.count);
   const groups = d.groups.map(g => ({ id: g[0], name: g[1], members: new Set(g[2]) }));
   personFiles.set(-1, unknown);
-  return { root: d.root, version: d.version, files, byId, persons, people, groups, personFiles, hashes, exts, cities: [...cities].sort((a, b) => a[0].localeCompare(b[0], 'he')), dirs: [...dirs].sort((a, b) => a.localeCompare(b, 'he')) };
+  return { root: d.root, version: d.version, files, byId, persons, people, groups, personFiles, hashes, cities: [...cities].sort((a, b) => a[0].localeCompare(b[0], 'he')), dirs: [...dirs].sort((a, b) => a.localeCompare(b, 'he')) };
 }
 
-async function load(root, keepView) {
-  if (loading) return;
-  loading = true;
-  const d = await api('/api/library?root=' + encodeURIComponent(root));
-  loading = false;
+async function load(...args) {
+  while (loading) await loading;
+  loading = fetchLibrary(...args);
+  try { await loading; } finally { loading = null; }
+}
+
+const reloadPeople = () => load(L.root, true, true);
+
+async function fetchLibrary(root, keepView, peopleOnly) {
+  const started = Date.now();
+  const d = await api('/api/library?root=' + encodeURIComponent(root) + (peopleOnly ? '&people=1' : ''));
   lastLoad = Date.now();
   if (d.ok === false) { toast(d.error, { error: true }); return; }
   const firstTime = !L || L.root !== d.root;
@@ -111,14 +117,16 @@ async function load(root, keepView) {
   buildFilterOptions();
   renderPeople();
   apply();
+  if (!peopleOnly) loadTook = Date.now() - started;
   if (viewerIndex >= 0) showViewerFile(currentViewed && L.byId.get(currentViewed.id));
 }
 
 // ---------- filters ----------
 
 function buildFilterOptions() {
-  const box = $('#exts');
-  box.replaceChildren(...[...L.exts.entries()].sort((a, b) => b[1] - a[1]).map(([ext, n]) => {
+  const box = $('#exts'), exts = new Map();
+  for (const f of L.files) if (!isHiddenIcon(f)) exts.set(f.ext, (exts.get(f.ext) || 0) + 1);
+  box.replaceChildren(...[...exts].sort((a, b) => b[1] - a[1]).map(([ext, n]) => {
     const lab = el('label');
     const c = el('input'); c.type = 'checkbox'; c.value = ext; c.checked = F.exts.has(ext);
     c.onchange = () => { c.checked ? F.exts.add(ext) : F.exts.delete(ext); apply(); };
@@ -222,6 +230,7 @@ function passes(f, ignoreKind) {
   if (!ignoreKind && (F.kind === 'photo' ? f.video : F.kind === 'video' ? !f.video : false)) return false;
   if (F.person != null && !L.personFiles.get(F.person)?.has(f.id)) return false;
   if (F.group != null && F.person == null && !groupFiles.has(f.id)) return false;
+  if (isHiddenIcon(f) || (f.status === 2 && !F.failed)) return false;
   for (const t of terms) if (!f.lname.includes(t.w) && !t.files.has(f.id)) return false;
   if (F.city && f.city !== F.city) return false;
   if (F.exts.size && !F.exts.has(f.ext)) return false;
@@ -245,10 +254,14 @@ function passes(f, ignoreKind) {
   return true;
 }
 
+// Icons and other tiny pictures of nobody: scanning a whole drive finds tens of thousands of them.
+const isHiddenIcon = f => S.hide_small && !f.video && !f.liked && f.status === 1 && f.w > 0 && Math.max(f.w, f.h) <= 256 && !f.faces.length;
+
+const BY_NAME = new Intl.Collator('he', { numeric: true });
 const SORTS = {
   'date-desc': (a, b) => b.taken - a.taken, 'date-asc': (a, b) => a.taken - b.taken,
   'size-desc': (a, b) => b.size - a.size, 'size-asc': (a, b) => a.size - b.size,
-  'name': (a, b) => a.rel.localeCompare(b.rel, 'he', { numeric: true }),
+  'name': (a, b) => BY_NAME.compare(a.rel, b.rel),
 };
 
 let terms = [];  // each searched word, with the files of everyone whose name contains it
@@ -276,7 +289,22 @@ function apply() {
   renderEmpty();
   renderSelection();
   const total = list.reduce((s, f) => s + f.size, 0), failed = L.files.filter(f => f.status === 2).length;
-  $('#stat').textContent = `${list.length.toLocaleString('he-IL')} מוצגים מתוך ${L.files.length.toLocaleString('he-IL')} · ${fmtSize(total)}` + (failed ? ` · ${failed} לא נקראו` : '');
+  $('#stat').textContent = `${list.length.toLocaleString('he-IL')} מוצגים מתוך ${L.files.length.toLocaleString('he-IL')} · ${fmtSize(total)}`;
+  const icons = L.files.reduce((n, f) => n + isHiddenIcon(f), 0);
+  statLink('#statIcons', icons, `${icons.toLocaleString('he-IL')} אייקונים ותמונות זעירות מוסתרים`);
+  statLink('#statFailed', F.failed ? 0 : failed, `${failed.toLocaleString('he-IL')} לא נקראו`);
+}
+
+function statLink(id, n, text) {
+  $(id).hidden = !n;
+  $(id).textContent = text;
+}
+
+async function showIcons() {
+  if (!await saveSettings({ hide_small: false })) return;
+  buildFilterOptions();
+  apply();
+  toast('האייקונים מוצגים.', { action: { label: 'להסתיר שוב', run: async () => { await saveSettings({ hide_small: true }); buildFilterOptions(); apply(); } } });
 }
 
 function renderEmpty() {
@@ -333,7 +361,7 @@ function groupTab(label, pressed, onclick, cls = '') {
 function renderGroupTabs(box) {
   const tabs = [groupTab('כולם', F.group == null, () => setGroup(null)),
     ...L.groups.map(g => groupTab(`${g.name} ${L.people.filter(p => g.members.has(p.id)).length}`, F.group === g.id, () => setGroup(g.id))),
-    groupTab('+ קבוצה', false, async () => { const id = await newGroup(); if (id) { await load(L.root, true); setGroup(id); } }, 'new')];
+    groupTab('+ קבוצה', false, async () => { const id = await newGroup(); if (id) { await reloadPeople(); setGroup(id); } }, 'new')];
   if (F.group != null) { const d = el('button', 'link', 'מחיקת הקבוצה'); d.onclick = deleteGroup; tabs.push(d); }
   box.replaceChildren(...tabs);
 }
@@ -364,14 +392,14 @@ async function deleteGroup() {
   if (!g || !await confirmBox(`למחוק את הקבוצה "${g.name}"? האנשים והתמונות נשארים.`, 'מחיקה')) return;
   const r = await api('/api/group/delete', { id: g.id });
   if (r.ok === false) return toast(r.error, { error: true });
-  await load(L.root, true);
+  await reloadPeople();
   if ($('#facesDlg').open) renderAllFaces();
 }
 
 async function setMember(person, group, member) {
   const r = await api('/api/group/member', { person, group, member });
   if (r.ok === false) toast(r.error, { error: true });
-  await load(L.root, true);
+  await reloadPeople();
 }
 
 function renderAllFaces() {
@@ -383,11 +411,69 @@ function renderAllFaces() {
     : [el('p', 'muted', q ? 'אין אדם בשם הזה.' : 'הקבוצה עדיין ריקה. בוחרים אדם, ומסמנים את הקבוצה מתחת לשם שלו.')]));
 }
 
+// ---------- one person split in two ----------
+
+let pairs = [];
+
+async function openSame() {
+  pairs = await api('/api/people/look-alikes');
+  if (!Array.isArray(pairs)) return toast(pairs.error, { error: true });
+  $('#sameDlg').showModal();
+  renderSame();
+}
+
+function renderSame() {
+  // Pairs change as people merge, and someone may appear only in another folder.
+  pairs = pairs.filter(p => p.every(id => L.personFiles.has(id)));
+  $('#sameLeft').textContent = pairs.length ? `נשארו ${pairs.length} זוגות לבדיקה` : '';
+  $('#sameButtons').hidden = !pairs.length;
+  if (!pairs.length) return $('#samePair').replaceChildren(el('p', 'muted', 'אין עוד זוגות דומים לבדיקה.'));
+  $('#samePair').replaceChildren(...pairs[0].map(id => {
+    const p = L.persons.get(id), box = el('figure'), faces = el('div', 'same-faces');
+    const seen = [...L.personFiles.get(id)].flatMap(f => L.byId.get(f).faces.filter(x => x.person === id).map(x => x.id)).filter(x => x !== p.cover);
+    for (const x of [p.cover, ...seen.slice(0, 4)]) { const i = el('img'); i.src = '/crop/' + x; i.alt = ''; faces.append(i); }
+    box.append(faces, el('figcaption', null, `${personName(p)}, ${L.personFiles.get(id).size} קבצים`));
+    return box;
+  }));
+}
+
+async function answerSame(same) {
+  const pair = pairs[0];
+  if (same) {
+    // A name wins; otherwise the person with more photos stays.
+    const [dst, src] = [...pair].sort((a, b) => !!L.persons.get(b).name - !!L.persons.get(a).name || L.personFiles.get(b).size - L.personFiles.get(a).size);
+    const r = await api('/api/person/merge', { src, dst });
+    if (r.ok === false) return toast(r.error, { error: true });
+    $('#sameUndo').hidden = false;
+    $('#sameUndo').onclick = async () => { $('#sameUndo').hidden = true; await api('/api/person/split', { faces: r.moved }); await refreshSame(); };
+  } else {
+    const r = await api('/api/person/distinct', { a: pair[0], b: pair[1] });
+    if (r.ok === false) return toast(r.error, { error: true });
+    $('#sameUndo').hidden = true;
+  }
+  pairs.shift();
+  if (same) await refreshSame(); else renderSame();
+}
+
+async function refreshSame() {
+  await reloadPeople();
+  const fresh = await api('/api/people/look-alikes');
+  if (Array.isArray(fresh)) pairs = fresh;
+  renderSame();
+}
+
+$('#sameBtn').onclick = openSame;
+$('#sameYes').onclick = () => answerSame(true);
+$('#sameNo').onclick = () => answerSame(false);
+$('#sameSkip').onclick = () => { pairs.push(pairs.shift()); renderSame(); };
+$('#sameClose').onclick = () => $('#sameDlg').close();
+
 function renderPeople() {
   const nav = $('#people'), people = shownPeople();
   const unknown = F.group == null ? L.personFiles.get(-1).size : 0;
   $('#peopleBar').hidden = !L.people.length && !unknown;
   renderGroupTabs($('#groups'));
+  $('#sameBtn').hidden = L.people.length < 2;
   $('#allFaces').textContent = `כל הפרצופים (${L.people.length})`;
   const chips = people.map(p => chip(p, F.person === p.id, () => setPerson(F.person === p.id ? null : p.id)));
   if (!people.length && F.group != null) chips.push(el('p', 'muted', 'הקבוצה עדיין ריקה. בוחרים אדם, ומסמנים את הקבוצה מתחת לשם שלו.'));
@@ -430,7 +516,7 @@ async function renamePerson() {
       toast(`מוזג עם ${personName(other)}`);
     } else $('#phName').value = p.name || '';
   } else toast(name ? `השם נשמר: ${name}` : 'השם הוסר');
-  await load(L.root, true);
+  await reloadPeople();
 }
 
 async function openMerge() {
@@ -445,7 +531,7 @@ async function openMerge() {
     if (!await confirmBox(`למזג את "${personName(L.persons.get(me))}" עם "${personName(p)}"? כל התמונות יהיו תחת אדם אחד.`, 'מיזוג')) return;
     await api('/api/person/merge', { src: me, dst: p.id });
     F.person = p.id;
-    await load(L.root, true);
+    await reloadPeople();
     toast('המיזוג בוצע');
   })) : [el('p', 'muted', 'אין אנשים נוספים למיזוג.')]));
   pop.hidden = false;
@@ -458,26 +544,26 @@ async function notThisPerson() {
   if (!await confirmBox(`להוציא ${faceIds.length} פנים מ"${personName(p)}"? הסריקות הבאות לא יחזירו אותן לאדם הזה.`, 'הוצאה')) return;
   await api('/api/faces/reject', { ids: faceIds });
   sel.clear();
-  await load(L.root, true);
+  await reloadPeople();
 }
 
 // ---------- grid (only rows near the screen exist in the page) ----------
 
 const grid = $('#grid'), canvas = $('#canvas');
 const headed = () => F.dupes || F.sort.startsWith('date');  // rows sit under headings: a month, or one set of copies
-let rows = [], rowH = 0, tileW = 0, shown = new Map();
+let rows = [], heads = [], rowH = 0, tileW = 0, shown = new Map();
 
 function layout() {
   const width = canvas.clientWidth || grid.clientWidth - 36;
   const cols = Math.max(1, Math.floor((width + GAP) / (TILE[S.size] + GAP)));
   tileW = (width - GAP * (cols - 1)) / cols;
   rowH = tileW - 12 + CAPTION + GAP;
-  rows = [];
+  rows = []; heads = [];
   let y = 0, key = null, cur = null, header = null;
   for (const f of list) {
     if (headed()) {
       const d = new Date(f.taken), k = F.dupes ? f.hash : d.getFullYear() * 12 + d.getMonth();
-      if (k !== key) { header = { type: 'h', y, label: F.dupes ? f.name : MONTH.format(d), n: 0, copies: F.dupes && L.hashes.get(f.hash), size: f.size }; rows.push(header); y += HEADER; key = k; cur = null; }
+      if (k !== key) { header = { type: 'h', y, label: F.dupes ? f.name : MONTH.format(d), n: 0, copies: F.dupes && L.hashes.get(f.hash), size: f.size }; rows.push(header); heads.push(header); y += HEADER; key = k; cur = null; }
       header.n++;
     }
     if (!cur || cur.items.length === cols) { cur = { type: 't', y, items: [] }; rows.push(cur); y += rowH; }
@@ -554,7 +640,16 @@ function refreshTile(id) {
   t.querySelector('.heart').setAttribute('aria-pressed', f.liked);
 }
 
-grid.addEventListener('scroll', () => requestAnimationFrame(paint), { passive: true });
+let whenTimer = 0;
+grid.addEventListener('scroll', () => {
+  requestAnimationFrame(paint);
+  // In a long library the scrollbar alone says nothing about where you are.
+  const h = !F.dupes && heads.findLast(h => h.y <= grid.scrollTop + HEADER);
+  $('#when').hidden = !h || heads.length < 3;
+  if (h) $('#when').textContent = h.label;
+  clearTimeout(whenTimer);
+  whenTimer = setTimeout(() => { $('#when').hidden = true; }, 900);
+}, { passive: true });
 new ResizeObserver(() => { if (L) layout(); }).observe(grid);
 
 grid.addEventListener('click', e => {
@@ -604,7 +699,7 @@ function renderSelection() {
 async function like(ids, liked) {
   const r = await api('/api/like', { ids, liked });
   if (r.ok === false) return toast(r.error, { error: true });
-  for (const id of ids) { L.byId.get(id).liked = liked; refreshTile(id); }
+  for (const id of ids) { const f = L.byId.get(id); f.liked = liked; f.raw[8] = +liked; refreshTile(id); }
   if (currentViewed && ids.includes(currentViewed.id)) $('#vLike').classList.toggle('on', liked);
   if (F.liked) apply();
 }
@@ -630,6 +725,30 @@ function closeViewer() {
   if (currentViewed) canvas.querySelector(`.tile[data-id="${currentViewed.id}"]`)?.focus({ preventScroll: true });
   currentViewed = null;
 }
+
+const viewUrl = f => `/view/${f.id}?v=${f.mtime}`;
+let zoom = { s: 1, x: 0, y: 0 };
+
+function zoomTo(s, x, y) {
+  const p = $('#vMedia .pic');
+  if (!p) return;
+  zoom = s <= 1 ? { s: 1, x: 0, y: 0 } : { s, x, y };
+  p.style.transform = zoom.s === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+  p.classList.toggle('zoomed', zoom.s > 1);
+}
+
+function zoomAt(e, factor) {
+  const r = $('#vMedia .pic')?.getBoundingClientRect();
+  if (!r) return;
+  const s = Math.min(8, zoom.s * factor), k = s / zoom.s - 1;
+  // Keeps the point under the pointer where it is.
+  zoomTo(s, zoom.x - (e.clientX - r.left - r.width / 2) * k, zoom.y - (e.clientY - r.top - r.height / 2) * k);
+}
+
+$('#vMedia').addEventListener('wheel', e => { if ($('#vMedia .pic')) { e.preventDefault(); zoomAt(e, e.deltaY < 0 ? 1.25 : 0.8); } }, { passive: false });
+$('#vMedia').addEventListener('dblclick', e => zoomAt(e, zoom.s > 1 ? 0 : 2.5));
+$('#vMedia').addEventListener('pointerdown', e => { if (zoom.s > 1 && e.target.closest('.pic')) $('#vMedia').setPointerCapture(e.pointerId); });
+$('#vMedia').addEventListener('pointermove', e => { if ($('#vMedia').hasPointerCapture(e.pointerId)) zoomTo(zoom.s, zoom.x + e.movementX, zoom.y + e.movementY); });
 
 function step(d) {
   const i = viewerIndex + d;
@@ -673,7 +792,9 @@ function showViewerFile(f) {
   } else {
     const wrap = el('div', 'pic'), img = el('img');
     img.alt = f.name;
-    img.src = '/view/' + f.id;
+    img.src = viewUrl(f);
+    img.draggable = false;
+    img.onload = () => { for (const n of [list[viewerIndex + 1], list[viewerIndex - 1]]) if (n && !n.video && n.status === 1) new Image().src = viewUrl(n); };  // the neighbours, so moving on is instant
     img.onerror = () => media.replaceChildren(message(f, 'אי אפשר להציג את התמונה בחלון הזה.'));
     wrap.append(img);
     boxes = new Map();
@@ -684,6 +805,7 @@ function showViewerFile(f) {
       wrap.append(b);
     }
     media.replaceChildren(wrap);
+    zoomTo(1, 0, 0);
   }
   renderViewerFaces(f, boxes);
 }
@@ -739,14 +861,14 @@ function renderViewerFaces(f, boxes) {
         if (r.conflict) await api('/api/person/merge', { src: p.id, dst: r.conflict });
       } else await api('/api/face/assign', { id: x.id, name });
       toast(`נשמר: ${name}`);
-      await load(L.root, true);
+      await reloadPeople();
     };
     const actions = el('div', 'fa');
     if (p) {
       const all = el('button', 'link', 'כל הקבצים שלו/ה');
       all.onclick = () => { closeViewer(); setPerson(p.id); renderPeople(); };
       const no = el('button', 'link', p.name ? `זה לא ${p.name}` : 'זה אדם אחר');
-      no.onclick = async () => { await api('/api/faces/reject', { ids: [x.id] }); await load(L.root, true); };
+      no.onclick = async () => { await api('/api/faces/reject', { ids: [x.id] }); await reloadPeople(); };
       actions.append(all, no);
     }
     if (f.video && x.ts != null) {
@@ -877,7 +999,7 @@ $('#settings').addEventListener('change', async e => {
     layout();
     grid.scrollTop = at * canvas.offsetHeight;  // stay around the same photos
   }
-  if (i.name === 'map') buildFilterOptions();
+  if (i.name === 'map' || i.name === 'hide_small') { buildFilterOptions(); apply(); }
 });
 $('#skipAdd').onclick = async () => {
   const r = await api('/api/pick-folder', {});
@@ -937,7 +1059,7 @@ async function poll() {
     else if (ex.result) toast(`נשמר: ${ex.result.split('\\').pop()}` + (ex.skipped ? ` · ${ex.skipped} קבצים לא נקראו ודולגו` : ''), { ms: 12000, action: { label: 'הצג בתיקייה', run: () => api('/api/export/reveal', {}) } });
   }
   wasScanning = sc.running; wasExporting = ex.running;
-  if (L && s.version !== L.version && !loading && Date.now() - lastLoad > (sc.running ? 2500 : 0)) load(L.root, true);
+  if (L && s.version !== L.version && !loading && Date.now() - lastLoad > (sc.running ? Math.max(2500, 8 * loadTook) : 0)) load(L.root, true);
 }
 
 const eta = sec => sec < 60 ? 'פחות מדקה' : sec < 3600 ? `${Math.round(sec / 60)} דק׳` : `${(sec / 3600).toFixed(1)} שעות`;
@@ -978,6 +1100,8 @@ bind('#minMB', 'minMB'); bind('#maxMB', 'maxMB'); bind('#from', 'from'); bind('#
 bind('#peopleCount', 'people'); bind('#quality', 'quality'); bind('#sort', 'sort');
 bind('#onlyLiked', 'liked'); bind('#onlySelected', 'selected'); bind('#onlyPinned', 'pinned'); bind('#onlyDupes', 'dupes'); bind('#onlyFailed', 'failed');
 $('#resetFilters').onclick = resetFilters;
+$('#statIcons').onclick = showIcons;
+$('#statFailed').onclick = () => { Object.assign(F, defaults(), { sort: F.sort, failed: true }); syncControls(); renderPeople(); apply(); };
 $('#phName').addEventListener('change', renamePerson);
 $('#phName').addEventListener('keydown', e => { if (e.code === 'Enter') e.target.blur(); });
 $('#allFaces').onclick = () => { $('#facesSearch').value = ''; renderAllFaces(); $('#facesDlg').showModal(); };

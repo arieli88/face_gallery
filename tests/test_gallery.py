@@ -153,6 +153,30 @@ for attempt in (1, 2):
     up = Db(os.path.join(tmp, 'old.db'))
     check(f'old library opens, nothing lost ({attempt})', up.files('C:\\x')[0][8] == 1 and up.person_named('ישן') == 1 and len(up.unlocated('C:\\x')) == 1 and len(up.groups()) == 3)
 
+# ---- one person split in two ----
+twin = Db(os.path.join(tmp, 'twin.db'))
+todo2 = twin.sync('C:\\t', [dict(path=f'C:\\t\\{i}.jpg', size=1, mtime=1, is_video=False, status=0) for i in range(8)])
+base, other = unit(rnd.normal(size=512)), unit(rnd.normal(size=512))
+near = unit(base + 1.2 * unit(rnd.normal(size=512)))
+shots = [base, base, near, near, other, other, unit(-base), unit(-base)]
+twin.save([dict(id=f['id'], width=1, height=1, taken=1, duration_ms=0, status=DONE, error=None,
+                faces=[dict(x=0, y=0, w=1, h=1, quality=1.0, ts=None, emb=v.astype(np.float32), crop=b'')]) for f, v in zip(todo2, shots)], 'e')
+twin.group('e', (0.9, 0.95))
+who = [f[2] for f in twin.faces('C:\\t')]
+a, b, c2, d2 = who[0], who[2], who[4], who[6]
+check('look-alikes: only the split person', twin.look_alikes('e', 0.38) == [(min(a, b), max(a, b))])
+moved = twin.merge(b, a)
+check('merge can be undone', len(moved) == 2 and twin.look_alikes('e', 0.38) == [])
+twin.split(moved)
+pair = twin.look_alikes('e', 0.38)
+check('split brings the pair back', len(pair) == 1 and len({f[2] for f in twin.faces('C:\\t')}) == 4)
+twin.set_distinct(*pair[0][::-1])
+check('"different people" is remembered', twin.look_alikes('e', 0.38) == [])
+twin.merge(pair[0][1], c2)
+check('and survives a merge', twin.read('SELECT a, b FROM distinct_people') == [(min(a, c2), max(a, c2))])
+twin.rename(a, 'א'), twin.rename(d2, 'ב')
+check('two different names are never suggested', (min(a, d2), max(a, d2)) not in twin.look_alikes('e', -1))
+
 # ---- incremental sync ----
 check('unchanged files are skipped', db.sync(root, rows()) == [])
 check('vanished file is hidden', db.sync(root, rows([n for i, n in enumerate(names) if i != 2])) == [] and len(db.files(root)) == 11)
@@ -198,7 +222,7 @@ everything = shown(root)
 web.post('/api/settings', json={'skip': [part], 'theme': 'dark'}, **at)
 check('skipped folder is hidden at once', shown(root) == {p for p in everything if not p.startswith('א\\')} != everything)
 check('a skipped folder opened directly is shown', len(shown(part)) == len(everything) - len(shown(root)))
-check('settings survive a restart', App(db, NoEngine, 'tok', 5000, prefs).preferences() == {'theme': 'dark', 'size': 'medium', 'map': True, 'skip': [part]})
+check('settings survive a restart', App(db, NoEngine, 'tok', 5000, prefs).preferences() == {'theme': 'dark', 'size': 'medium', 'map': True, 'hide_small': True, 'skip': [part]})
 check('bad settings are refused', web.post('/api/settings', json={'theme': '"><script>'}, **at).status_code == 400 and web.post('/api/settings', json={'skip': ['x']}, **at).status_code == 400)
 web.post('/api/settings', json={'skip': []}, **at)
 check('folder comes back when removed from the list', shown(root) == everything)
